@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Retro Mario</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="hud">
+    <div>SCORE <span id="score">000000</span></div>
+    <div>COINS <span id="coins">00</span></div>
+    <div>WORLD <span id="world">1-1</span></div>
+    <div>TIME <span id="time">400</span></div>
+</div>
+<canvas id="game" width="256" height="240"></canvas>
+<p class="hint">Move: A/D or Arrows · Jump: Space/W/Up · Fireball: Shift · Restart: R</p>
+
+<script src="js/audio.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
