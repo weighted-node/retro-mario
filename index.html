@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Retro Mario — Pixel Edition</title>
+    <title>Retro Mario — All Worlds</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -18,6 +18,36 @@
           gap: 10px;
           padding: 12px;
         }
+        .topbar {
+          width: min(96vw, 980px);
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          background: #0f172a;
+          border: 1px solid #334155;
+          border-radius: 8px;
+          padding: 8px 12px;
+        }
+        .controls {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 13px;
+        }
+        select, button {
+          background: #1e293b;
+          color: #f8fafc;
+          border: 1px solid #475569;
+          border-radius: 6px;
+          padding: 5px 10px;
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        select:hover, button:hover { background: #334155; }
         .hud {
           width: min(96vw, 980px);
           display: flex;
@@ -42,12 +72,25 @@
     </style>
 </head>
 <body>
+<div class="topbar">
+    <div class="controls">
+        <label for="levelSelect">LEVEL:</label>
+        <select id="levelSelect"></select>
+        <button id="prevBtn">◀ Prev</button>
+        <button id="nextBtn">Next ▶</button>
+    </div>
+    <div class="controls">
+        <button id="restartBtn">Restart (R)</button>
+    </div>
+</div>
+
 <div class="hud">
     <div>SCORE <span id="score">000000</span></div>
     <div>COINS <span id="coins">00</span></div>
-    <div>WORLD 1-1</div>
+    <div>WORLD <span id="world">1-1</span></div>
     <div>TIME <span id="time">400</span></div>
 </div>
+
 <canvas id="game" width="320" height="240"></canvas>
 <p class="hint">Move: A/D or Arrows · Jump: Space/W/Up · Fireball: Shift/F · Restart: R</p>
 
@@ -56,6 +99,7 @@
     const ctx = canvas.getContext("2d");
     const TILE = 16;
 
+    // Web Audio retro SFX
     let audioCtx;
     function beep(freq, dur, type = "square", vol = 0.055, delay = 0) {
       try {
@@ -83,21 +127,168 @@
       die: () => [390, 310, 230, 140].forEach((f, i) => beep(f, 0.12, "sawtooth", 0.06, i * 0.1))
     };
 
-    const LEVEL_GRID = [
-      "                                                                                                                    ",
-      "                                                                                                                    ",
-      "                                                                                                                    ",
-      "                                                                                                                    ",
-      "                                                                                                                    ",
-      "                                                                                                                    ",
-      "                                                                                                                    ",
-      "                                                                                                          F         ",
-      "               ? B ? B ?                                     ?   M   ?                                      |         ",
-      "                                   C   C                                       B B B                        |         ",
-      "                         P          BBB          P        G          ^   G              P       G         |         ",
-      "                         |                       |        #          #   #              |       #         |         ",
-      "##############   #########   #############   #######   ###   #############   ############   ######################"
-    ];
+    // Legend:
+    // # ground   B brick   ? coin block   M mushroom/flower block   P pipe top   | pipe body
+    // G goomba   C coin    ^ fence        F flagpole
+    const HANDCRAFTED = {
+      "1-1": {
+        theme: "day-mid-night",
+        grid: [
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                          F         ",
+          "               ? B ? B ?                                     ?   M   ?                                      |         ",
+          "                                   C   C                                       B B B                        |         ",
+          "                         P          BBB          P        G          ^   G              P       G         |         ",
+          "                         |                       |        #          #   #              |       #         |         ",
+          "##############   #########   #############   #######   ###   #############   ############   ######################"
+        ]
+      },
+      "1-2": {
+        theme: "underground",
+        grid: [
+          "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B        ? M ?             C C C                         ? ? ?                                            F        B",
+          "B                     BBBBBBBBBB       BBB                                   BBB                          |        B",
+          "B                                             P       C         C                          G              |        B",
+          "B              G            G                 |      BBB       BBB           G             #              |        B",
+          "B              #            #                 |                                            #              |        B",
+          "####################################   ##########   ##################   #####################   ###################"
+        ]
+      },
+      "1-3": {
+        theme: "sky",
+        grid: [
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                                                                                                    ",
+          "                                 C C C                                                                    F         ",
+          "                  BBB           #######         M                       ? B ?                             |         ",
+          "        ####                                          #####                      ####                     |         ",
+          "                        G                                       G                            G            |         ",
+          "                   #####                                   #####                                          |         ",
+          "###########   #############   ####   #####   ########   ####   ######   #####   ####   ########   ##################"
+        ]
+      },
+      "1-4": {
+        theme: "castle",
+        grid: [
+          "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                                  B",
+          "B                                                                                                         F        B",
+          "B              ? M ?                     B B B                         ? B ?                              |        B",
+          "B                                                       C C                                               |        B",
+          "B        G              P        G                    BBBBBBB        G           P         G              |        B",
+          "B        #              |        #                                   #           |         #              |        B",
+          "###############   #########   ########   #####   ###############   ########   #######   ############################"
+        ]
+      }
+    };
+
+    // Deterministic generator for Worlds 2-1 through 8-4 (all 32 levels playable)
+    function generateLevel(world, stage) {
+      const id = `${world}-${stage}`;
+      if (HANDCRAFTED[id]) return { id, ...HANDCRAFTED[id] };
+
+      const themes = ["day", "underground", "night", "castle"];
+      const theme = stage === 4 ? "castle" : stage === 2 ? "underground" : (world % 2 === 0 ? "night" : themes[(world + stage) % 3]);
+      const cols = 100 + world * 8 + stage * 4;
+      const rows = Array.from({ length: 13 }, () => Array(cols).fill(" "));
+
+      // Ceiling for underground/castle
+      if (theme === "underground" || theme === "castle") {
+        for (let c = 0; c < cols; c++) rows[0][c] = "B";
+      }
+
+      // Ground with scaling gaps
+      for (let c = 0; c < cols; c++) rows[12][c] = "#";
+      let seed = world * 97 + stage * 31;
+      const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+      for (let c = 14; c < cols - 18; c += 11 + Math.floor(rand() * 5)) {
+        const gap = 2 + (rand() < 0.35 + world * 0.04 ? 1 : 0);
+        for (let g = 0; g < gap; g++) if (c + g < cols - 14) rows[12][c + g] = " ";
+      }
+
+      // Pipes, blocks, coins, enemies
+      for (let c = 10; c < cols - 16; c += 7 + Math.floor(rand() * 4)) {
+        if (rows[12][c] !== "#") continue;
+        const r = rand();
+        if (r < 0.25) {
+          rows[10][c] = "P"; rows[11][c] = "|";
+        } else if (r < 0.62) {
+          const y = 8 + (rand() < 0.4 ? 1 : 0);
+          rows[y][c] = rand() < 0.25 ? "M" : "?";
+          if (c + 1 < cols - 14) rows[y][c + 1] = "B";
+          if (c + 2 < cols - 14) rows[y][c + 2] = "?";
+        } else {
+          rows[9][c] = "C";
+          if (c + 1 < cols - 14) rows[9][c + 1] = "C";
+          rows[10][c] = "^";
+        }
+        if (rand() < 0.45 + world * 0.03) {
+          rows[10][c + 2] = "G";
+          rows[11][c + 2] = "#";
+        }
+      }
+
+      // Flagpole at end
+      const fx = cols - 10;
+      rows[7][fx] = "F";
+      for (let y = 8; y <= 11; y++) rows[y][fx] = "|";
+      for (let c = fx - 5; c < cols; c++) rows[12][c] = "#";
+
+      return { id, theme, grid: rows.map(r => r.join("")) };
+    }
+
+    const ALL_LEVELS = [];
+    for (let w = 1; w <= 8; w++) {
+      for (let s = 1; s <= 4; s++) ALL_LEVELS.push(generateLevel(w, s));
+    }
+
+    // Populate Level Select dropdown
+    const levelSelect = document.getElementById("levelSelect");
+    ALL_LEVELS.forEach((lvl, idx) => {
+      const opt = document.createElement("option");
+      opt.value = idx;
+      opt.textContent = `World ${lvl.id} (${lvl.theme})`;
+      levelSelect.appendChild(opt);
+    });
+
+    let currentIdx = 0;
+    levelSelect.addEventListener("change", () => {
+      currentIdx = Number(levelSelect.value);
+      loadLevel(currentIdx);
+    });
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      currentIdx = (currentIdx - 1 + ALL_LEVELS.length) % ALL_LEVELS.length;
+      loadLevel(currentIdx);
+    });
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      currentIdx = (currentIdx + 1) % ALL_LEVELS.length;
+      loadLevel(currentIdx);
+    });
+    document.getElementById("restartBtn").addEventListener("click", () => loadLevel(currentIdx));
 
     const keys = {};
     let jumpBuffer = 0;
@@ -105,7 +296,11 @@
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
       if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW")) jumpBuffer = 7;
       if (!keys[e.code] && (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF")) tryFireball();
-      if (e.code === "KeyR") resetGame();
+      if (e.code === "KeyR") loadLevel(currentIdx);
+      if (e.code === "Enter" && win) {
+        currentIdx = (currentIdx + 1) % ALL_LEVELS.length;
+        loadLevel(currentIdx);
+      }
       keys[e.code] = true;
     });
     addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -116,7 +311,6 @@
       size: (i % 3 === 0) ? 2 : 1,
       phase: i * 0.75
     }));
-
     const clouds = Array.from({ length: 12 }, (_, i) => ({
       x: i * 210 + 40,
       y: 26 + (i % 3) * 18,
@@ -125,7 +319,7 @@
 
     let tiles = [], enemies = [], items = [], coinsPickups = [], fireballs = [], particles = [];
     let score = 0, coins = 0, timeLeft = 400, timeAcc = 0, camX = 0, worldTime = 0;
-    let dead = false, win = false, levelWidth = 1600;
+    let dead = false, win = false, levelWidth = 1600, currentTheme = "day-mid-night";
 
     const player = {
       x: 40, y: 120, w: 12, h: 16,
@@ -135,21 +329,25 @@
       invuln: 0, anim: 0
     };
 
-    function resetGame() { score = 0; coins = 0; loadLevel(); }
+    function loadLevel(idx = 0) {
+      const lvl = ALL_LEVELS[idx];
+      currentIdx = idx;
+      currentTheme = lvl.theme;
+      levelSelect.value = String(idx);
+      document.getElementById("world").textContent = lvl.id;
 
-    function loadLevel() {
       tiles = []; enemies = []; items = []; coinsPickups = []; fireballs = []; particles = [];
       dead = false; win = false; camX = 0; timeLeft = 400; timeAcc = 0; jumpBuffer = 0;
       player.x = 40; player.y = 110; player.vx = 0; player.vy = 0; player.dir = 1;
-      player.big = false; player.fire = false; player.grounded = false; player.coyote = 0; player.invuln = 0;
+      player.big = false; player.fire = false; player.h = 16; player.grounded = false; player.coyote = 0; player.invuln = 0;
 
       let maxCols = 0;
-      LEVEL_GRID.forEach((row, r) => {
+      lvl.grid.forEach((row, r) => {
         maxCols = Math.max(maxCols, row.length);
         for (let c = 0; c < row.length; c++) {
           const ch = row[c], x = c * TILE, y = r * TILE;
           if ("#B?MP|F^".includes(ch)) tiles.push({ x, y, w: TILE, h: TILE, type: ch, used: false, bump: 0 });
-          else if (ch === "G") enemies.push({ x, y, w: 14, h: 14, vx: -0.65, vy: 0, alive: true });
+          else if (ch === "G") enemies.push({ x, y, w: 14, h: 14, vx: -0.65 - Math.floor(idx / 8) * 0.12, vy: 0, alive: true });
           else if (ch === "C") coinsPickups.push({ x: x + 4, y: y + 3, w: 8, h: 10, taken: false });
         }
       });
@@ -311,9 +509,26 @@
     }
 
     function getSky() {
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      if (currentTheme === "underground") {
+        grad.addColorStop(0, "#05070e"); grad.addColorStop(1, "#0f172a");
+        return { grad, night: 0.9 };
+      }
+      if (currentTheme === "castle") {
+        grad.addColorStop(0, "#1c0a0a"); grad.addColorStop(1, "#450a0a");
+        return { grad, night: 0.7 };
+      }
+      if (currentTheme === "night") {
+        grad.addColorStop(0, "#0b122a"); grad.addColorStop(1, "#1e305c");
+        return { grad, night: 1 };
+      }
+      if (currentTheme === "sky") {
+        grad.addColorStop(0, "#38bdf8"); grad.addColorStop(1, "#e0f2fe");
+        return { grad, night: 0 };
+      }
+      // day-mid-night (World 1-1)
       const progress = Math.min(1, Math.max(0, (camX + canvas.width * 0.5) / levelWidth));
       const night = Math.max(0, 1 - Math.abs(progress - 0.52) * 3.4);
-      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
       const top = [92, 148, 252].map((d, i) => Math.round(d + ([11, 18, 42][i] - d) * night));
       const bot = [186, 224, 255].map((d, i) => Math.round(d + ([30, 48, 92][i] - d) * night));
       grad.addColorStop(0, `rgb(${top[0]},${top[1]},${top[2]})`);
@@ -370,8 +585,8 @@
       ctx.translate(Math.floor(e.x), Math.floor(e.y));
       const step = Math.sin(worldTime * 0.16 + e.x * 0.05) * 1.5;
       ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, 14, 10);
-      ctx.fillStyle = "#b45309"; ctx.fillRect(1, 1, 12, 8);
-      ctx.fillStyle = "#d97706"; ctx.fillRect(2, 1, 9, 3);
+      ctx.fillStyle = currentTheme === "underground" ? "#0e7490" : "#b45309"; ctx.fillRect(1, 1, 12, 8);
+      ctx.fillStyle = currentTheme === "underground" ? "#22d3ee" : "#d97706"; ctx.fillRect(2, 1, 9, 3);
       ctx.fillStyle = "#fef3c7"; ctx.fillRect(2, 4, 3, 4); ctx.fillRect(9, 4, 3, 4);
       ctx.fillStyle = "#0f172a"; ctx.fillRect(3, 5, 2, 2); ctx.fillRect(9, 5, 2, 2);
       ctx.fillStyle = "#451a03";
@@ -385,11 +600,13 @@
       ctx.fillStyle = sky.grad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      if (sky.night > 0.12) {
+      if (sky.night > 0.12 && currentTheme !== "underground") {
         for (const s of stars) {
           const sx = ((s.x - camX * 0.15) % canvas.width + canvas.width) % canvas.width;
           const blink = 0.45 + 0.55 * Math.sin(worldTime * 0.08 + s.phase);
-          ctx.fillStyle = `rgba(248,250,252,${(sky.night * blink).toFixed(2)})`;
+          ctx.fillStyle = currentTheme === "castle"
+            ? `rgba(251,146,60,${(sky.night * blink).toFixed(2)})`
+            : `rgba(248,250,252,${(sky.night * blink).toFixed(2)})`;
           ctx.fillRect(sx, s.y, s.size, s.size);
         }
         ctx.fillStyle = `rgba(30,41,59,${(sky.night * 0.65).toFixed(2)})`;
@@ -401,22 +618,23 @@
         }
       }
 
-      for (const cl of clouds) {
-        const cx = ((cl.x - camX * 0.22) % (canvas.width + 180) + (canvas.width + 180)) % (canvas.width + 180) - 60;
-        drawCloud(cx, cl.y, cl.scale, sky.night);
-      }
-
-      ctx.fillStyle = sky.night > 0.5 ? "#0f3d2e" : "#16a34a";
-      for (let i = 0; i < 10; i++) {
-        const hx = i * 190 - camX * 0.4;
-        ctx.beginPath(); ctx.arc(hx + 50, canvas.height - 26, 48, Math.PI, 0); ctx.fill();
-      }
-      ctx.fillStyle = sky.night > 0.5 ? "#14532d" : "#22c55e";
-      for (let i = 0; i < 12; i++) {
-        const bx = i * 120 - camX * 0.65;
-        ctx.beginPath(); ctx.arc(bx + 18, canvas.height - 28, 16, Math.PI, 0);
-        ctx.arc(bx + 34, canvas.height - 28, 20, Math.PI, 0);
-        ctx.arc(bx + 50, canvas.height - 28, 15, Math.PI, 0); ctx.fill();
+      if (currentTheme !== "underground" && currentTheme !== "castle") {
+        for (const cl of clouds) {
+          const cx = ((cl.x - camX * 0.22) % (canvas.width + 180) + (canvas.width + 180)) % (canvas.width + 180) - 60;
+          drawCloud(cx, cl.y, cl.scale, sky.night);
+        }
+        ctx.fillStyle = sky.night > 0.5 ? "#0f3d2e" : "#16a34a";
+        for (let i = 0; i < 10; i++) {
+          const hx = i * 190 - camX * 0.4;
+          ctx.beginPath(); ctx.arc(hx + 50, canvas.height - 26, 48, Math.PI, 0); ctx.fill();
+        }
+        ctx.fillStyle = sky.night > 0.5 ? "#14532d" : "#22c55e";
+        for (let i = 0; i < 12; i++) {
+          const bx = i * 120 - camX * 0.65;
+          ctx.beginPath(); ctx.arc(bx + 18, canvas.height - 28, 16, Math.PI, 0);
+          ctx.arc(bx + 34, canvas.height - 28, 20, Math.PI, 0);
+          ctx.arc(bx + 50, canvas.height - 28, 15, Math.PI, 0); ctx.fill();
+        }
       }
 
       ctx.save();
@@ -425,16 +643,21 @@
       for (const t of tiles) {
         const by = t.bump ? -Math.sin((t.bump / 6) * Math.PI) * 3 : 0;
         if (t.type === "#") {
-          ctx.fillStyle = "#92400e"; ctx.fillRect(t.x, t.y, TILE, TILE);
-          ctx.fillStyle = "#b45309"; ctx.fillRect(t.x + 1, t.y + 3, TILE - 2, TILE - 4);
-          ctx.fillStyle = "#22c55e"; ctx.fillRect(t.x, t.y, TILE, 4);
-          ctx.fillStyle = "#4ade80"; ctx.fillRect(t.x, t.y, TILE, 1.5);
-          ctx.strokeStyle = "#451a03"; ctx.strokeRect(t.x + 0.5, t.y + 0.5, TILE - 1, TILE - 1);
+          ctx.fillStyle = currentTheme === "underground" ? "#0e7490" : currentTheme === "castle" ? "#475569" : "#92400e";
+          ctx.fillRect(t.x, t.y, TILE, TILE);
+          ctx.fillStyle = currentTheme === "underground" ? "#155e75" : currentTheme === "castle" ? "#64748b" : "#b45309";
+          ctx.fillRect(t.x + 1, t.y + 3, TILE - 2, TILE - 4);
+          if (currentTheme !== "underground" && currentTheme !== "castle") {
+            ctx.fillStyle = "#22c55e"; ctx.fillRect(t.x, t.y, TILE, 4);
+            ctx.fillStyle = "#4ade80"; ctx.fillRect(t.x, t.y, TILE, 1.5);
+          }
+          ctx.strokeStyle = "#0f172a"; ctx.strokeRect(t.x + 0.5, t.y + 0.5, TILE - 1, TILE - 1);
         } else if (t.type === "B") {
-          ctx.fillStyle = "#9a3412"; ctx.fillRect(t.x, t.y + by, TILE, TILE);
-          ctx.fillStyle = "#ea580c"; ctx.fillRect(t.x + 1, t.y + by + 1, TILE - 2, TILE - 2);
-          ctx.fillStyle = "#fdba74"; ctx.fillRect(t.x + 2, t.y + by + 2, TILE - 4, 2);
-          ctx.strokeStyle = "#431407"; ctx.strokeRect(t.x + 0.5, t.y + by + 0.5, TILE - 1, TILE - 1);
+          ctx.fillStyle = currentTheme === "underground" ? "#0891b2" : currentTheme === "castle" ? "#334155" : "#9a3412";
+          ctx.fillRect(t.x, t.y + by, TILE, TILE);
+          ctx.fillStyle = currentTheme === "underground" ? "#22d3ee" : currentTheme === "castle" ? "#64748b" : "#ea580c";
+          ctx.fillRect(t.x + 1, t.y + by + 1, TILE - 2, TILE - 2);
+          ctx.strokeStyle = "#0f172a"; ctx.strokeRect(t.x + 0.5, t.y + by + 0.5, TILE - 1, TILE - 1);
         } else if (t.type === "?" || t.type === "M") {
           ctx.fillStyle = t.used ? "#57534e" : "#ca8a04"; ctx.fillRect(t.x, t.y + by, TILE, TILE);
           ctx.fillStyle = t.used ? "#78716c" : "#facc15"; ctx.fillRect(t.x + 1, t.y + by + 1, TILE - 2, TILE - 2);
@@ -484,23 +707,20 @@
       }
 
       for (const e of enemies) if (e.alive) drawGoomba(e);
-
-      for (const pt of particles) {
-        ctx.fillStyle = pt.color; ctx.fillRect(pt.x, pt.y, 3, 3);
-      }
+      for (const pt of particles) { ctx.fillStyle = pt.color; ctx.fillRect(pt.x, pt.y, 3, 3); }
 
       drawMario();
       ctx.restore();
 
       if (dead || win) {
-        ctx.fillStyle = "rgba(2, 6, 23, 0.76)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#f8fafc"; ctx.font = "bold 18px monospace"; ctx.textAlign = "center";
-        ctx.fillText(win ? "COURSE CLEAR! (R)" : "GAME OVER (R)", canvas.width / 2, canvas.height / 2);
+        ctx.fillStyle = "rgba(2, 6, 23, 0.78)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f8fafc"; ctx.font = "bold 16px monospace"; ctx.textAlign = "center";
+        ctx.fillText(win ? "COURSE CLEAR! Press Enter for Next" : "GAME OVER — Press R", canvas.width / 2, canvas.height / 2);
         ctx.textAlign = "left";
       }
     }
 
-    loadLevel();
+    loadLevel(0);
     (function loop() { update(); draw(); requestAnimationFrame(loop); })();
 </script>
 </body>
