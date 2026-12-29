@@ -1,28 +1,584 @@
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  background: #111;
-  color: #fff;
-  font-family: monospace;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  gap: 10px;
-}
-.hud {
-  width: min(92vw, 768px);
-  display: flex;
-  justify-content: space-between;
-  font-size: clamp(12px, 2.2vw, 20px);
-  letter-spacing: 1px;
-}
-canvas {
-  width: min(92vw, 768px);
-  height: auto;
-  aspect-ratio: 256 / 240;
-  image-rendering: pixelated;
-  border: 3px solid #fff;
-  background: #5c94fc;
-}
-.hint { color: #aaa; font-size: 13px; }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Retro Mario — Night Mid-Stage</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b0f1a;
+      color: #f8fafc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 10px;
+      padding: 12px;
+    }
+    .hud {
+      width: min(95vw, 960px);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: clamp(12px, 2vw, 18px);
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-shadow: 2px 2px 0 #000;
+    }
+    canvas {
+      width: min(95vw, 960px);
+      height: auto;
+      aspect-ratio: 320 / 240;
+      image-rendering: pixelated;
+      border: 3px solid #e2e8f0;
+      border-radius: 6px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+      background: #1b2a52;
+    }
+    .hint {
+      color: #94a3b8;
+      font-size: 13px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>SCORE <span id="score">000000</span></div>
+    <div>COINS <span id="coins">00</span></div>
+    <div>WORLD <span id="world">1-1</span></div>
+    <div>TIME <span id="time">400</span></div>
+  </div>
+  <canvas id="game" width="320" height="240"></canvas>
+  <p class="hint">Move: A/D or Arrows · Jump: Space/W/Up · Fireball: Shift/F · Restart: R</p>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const TILE = 16;
+
+    // Web Audio retro SFX (unlocked on first keypress/click)
+    let audioCtx;
+    function beep(freq, dur, type = "square", vol = 0.06, delay = 0) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+        g.gain.setValueAtTime(vol, audioCtx.currentTime + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + dur);
+        o.connect(g);
+        g.connect(audioCtx.destination);
+        o.start(audioCtx.currentTime + delay);
+        o.stop(audioCtx.currentTime + delay + dur);
+      } catch (_) {}
+    }
+    const SFX = {
+      jump: () => beep(540, 0.11, "square", 0.05),
+      coin: () => { beep(988, 0.06); beep(1319, 0.14, "square", 0.05, 0.06); },
+      bump: () => beep(150, 0.07, "triangle", 0.09),
+      stomp: () => beep(240, 0.08, "square", 0.07),
+      power: () => [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.07, "square", 0.05, i * 0.055)),
+      fire: () => beep(720, 0.07, "sawtooth", 0.04),
+      die: () => [390, 310, 230, 140].forEach((f, i) => beep(f, 0.12, "sawtooth", 0.06, i * 0.1))
+    };
+
+    // Legend:
+    // # ground   B brick   ? coin block   M mushroom block   P pipe top   | pipe body
+    // G goomba   C coin    ^ fence        F flagpole
+    const LEVEL_GRID = [
+      "                                                                                                                    ",
+      "                                                                                                                    ",
+      "                                                                                                                    ",
+      "                                                                                                                    ",
+      "                                                                                                                    ",
+      "                                                                                                                    ",
+      "                                                                                                                    ",
+      "                                                                                                          F         ",
+      "               ? B ? B ?                                     ?   M   ?                                      |         ",
+      "                                   C   C                                       B B B                        |         ",
+      "                         P          BBB          P        G          ^   G              P       G         |         ",
+      "                         |                       |        #          #   #              |       #         |         ",
+      "##############   #########   #############   #######   ###   #############   ############   ######################"
+    ];
+
+    const keys = {};
+    let jumpBuffer = 0;
+    addEventListener("keydown", (e) => {
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+      if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW")) jumpBuffer = 7;
+      if (!keys[e.code] && (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF")) tryFireball();
+      if (e.code === "KeyR") resetGame();
+      keys[e.code] = true;
+    });
+    addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    const stars = Array.from({ length: 48 }, (_, i) => ({
+      x: (i * 73) % 1920,
+      y: 12 + ((i * 37) % 115),
+      size: (i % 3 === 0) ? 2 : 1,
+      phase: i * 0.7
+    }));
+
+    let tiles = [], enemies = [], items = [], coinsPickups = [], fireballs = [], particles = [];
+    let score = 0, coins = 0, timeLeft = 400, timeAcc = 0, camX = 0, worldTime = 0;
+    let dead = false, win = false, levelWidth = 1600;
+
+    const player = {
+      x: 40, y: 120, w: 12, h: 16,
+      vx: 0, vy: 0, dir: 1,
+      big: false, fire: false,
+      grounded: false, coyote: 0,
+      invuln: 0, anim: 0
+    };
+
+    function resetGame() {
+      score = 0;
+      coins = 0;
+      loadLevel();
+    }
+
+    function loadLevel() {
+      tiles = []; enemies = []; items = []; coinsPickups = []; fireballs = []; particles = [];
+      dead = false; win = false; camX = 0; timeLeft = 400; timeAcc = 0; jumpBuffer = 0;
+      player.x = 40; player.y = 110; player.vx = 0; player.vy = 0; player.dir = 1;
+      player.big = false; player.fire = false; player.grounded = false; player.coyote = 0; player.invuln = 0;
+
+      let maxCols = 0;
+      LEVEL_GRID.forEach((row, r) => {
+        maxCols = Math.max(maxCols, row.length);
+        for (let c = 0; c < row.length; c++) {
+          const ch = row[c];
+          const x = c * TILE, y = r * TILE;
+          if ("#B?MP|F^".includes(ch)) {
+            tiles.push({ x, y, w: TILE, h: TILE, type: ch, used: false, bump: 0 });
+          } else if (ch === "G") {
+            enemies.push({ x, y, w: 14, h: 14, vx: -0.65, vy: 0, alive: true, squash: 0 });
+          } else if (ch === "C") {
+            coinsPickups.push({ x: x + 4, y: y + 3, w: 8, h: 10, taken: false });
+          }
+        }
+      });
+      levelWidth = maxCols * TILE;
+    }
+
+    function solid(t) { return "#B?MP|".includes(t.type); }
+    function aabb(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function addParticles(x, y, color, count = 6) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 3.2,
+          vy: -Math.random() * 3.5 - 1,
+          life: 24 + Math.random() * 12,
+          color
+        });
+      }
+    }
+
+    function tryFireball() {
+      if (!player.fire || dead || win) return;
+      if (fireballs.filter(f => f.active).length >= 2) return;
+      fireballs.push({
+        x: player.x + (player.dir > 0 ? player.w : -6),
+        y: player.y + player.h * 0.45,
+        w: 6, h: 6,
+        vx: player.dir * 4.2,
+        vy: -1.2,
+        active: true
+      });
+      SFX.fire();
+    }
+
+    function hurtOrDie() {
+      if (player.invuln > 0 || dead || win) return;
+      if (player.big || player.fire) {
+        player.big = false; player.fire = false; player.h = 16; player.y += 4;
+        player.invuln = 75;
+        SFX.bump();
+      } else {
+        dead = true;
+        player.vy = -5.5;
+        SFX.die();
+      }
+    }
+
+    function hitBlock(t) {
+      t.bump = 6;
+      if (t.used) { SFX.bump(); return; }
+      if (t.type === "?") {
+        t.used = true; coins++; score += 200;
+        addParticles(t.x + 8, t.y + 4, "#fbbf24", 5);
+        SFX.coin();
+      } else if (t.type === "M") {
+        t.used = true;
+        items.push({
+          kind: player.big ? "flower" : "mushroom",
+          x: t.x + 1, y: t.y - TILE, w: 14, h: 14,
+          vx: player.big ? 0 : 1.1, vy: 0, active: true
+        });
+        SFX.power();
+      } else if (t.type === "B" && player.big) {
+        t.type = "broken";
+        score += 50;
+        addParticles(t.x + 8, t.y + 8, "#d97706", 8);
+        SFX.bump();
+      } else {
+        SFX.bump();
+      }
+    }
+
+    function update() {
+      worldTime++;
+      if (dead) {
+        player.vy = Math.min(player.vy + 0.25, 6);
+        player.y += player.vy;
+        return;
+      }
+      if (win) return;
+
+      timeAcc += 1 / 60;
+      if (timeAcc >= 1) {
+        timeAcc -= 1;
+        timeLeft = Math.max(0, timeLeft - 1);
+        if (timeLeft === 0) hurtOrDie();
+      }
+
+      if (player.invuln > 0) player.invuln--;
+      if (jumpBuffer > 0) jumpBuffer--;
+
+      const left = keys.ArrowLeft || keys.KeyA;
+      const right = keys.ArrowRight || keys.KeyD;
+      const holdingJump = keys.Space || keys.ArrowUp || keys.KeyW;
+
+      if (left) { player.vx = Math.max(player.vx - 0.24, -2.35); player.dir = -1; }
+      else if (right) { player.vx = Math.min(player.vx + 0.24, 2.35); player.dir = 1; }
+      else player.vx *= 0.82;
+
+      if (Math.abs(player.vx) > 0.25 && player.grounded) player.anim += Math.abs(player.vx) * 0.22;
+      else player.anim = 0;
+
+      if (player.grounded) player.coyote = 6;
+      else if (player.coyote > 0) player.coyote--;
+
+      if (jumpBuffer > 0 && player.coyote > 0) {
+        player.vy = -5.6;
+        player.grounded = false;
+        player.coyote = 0;
+        jumpBuffer = 0;
+        SFX.jump();
+      }
+      if (!holdingJump && player.vy < -2.2) player.vy *= 0.86;
+
+      player.vy = Math.min(player.vy + 0.29, 6.8);
+
+      // Move X
+      player.x += player.vx;
+      if (player.x < camX) { player.x = camX; player.vx = 0; }
+      if (player.x + player.w > levelWidth) { player.x = levelWidth - player.w; player.vx = 0; }
+      for (const t of tiles) {
+        if (solid(t) && aabb(player, t)) {
+          if (player.vx > 0) player.x = t.x - player.w;
+          else if (player.vx < 0) player.x = t.x + t.w;
+          player.vx = 0;
+        }
+      }
+
+      // Move Y
+      player.y += player.vy;
+      player.grounded = false;
+      for (const t of tiles) {
+        if (solid(t) && aabb(player, t)) {
+          if (player.vy > 0) { player.y = t.y - player.h; player.vy = 0; player.grounded = true; }
+          else if (player.vy < 0) { player.y = t.y + t.h; player.vy = 0; hitBlock(t); }
+        }
+      }
+
+      for (const t of tiles) if (t.bump > 0) t.bump--;
+      if (player.y > canvas.height + 30) hurtOrDie();
+
+      // Smooth camera lead
+      const targetCam = Math.max(0, Math.min(levelWidth - canvas.width, player.x - canvas.width * 0.36));
+      camX += (targetCam - camX) * 0.14;
+
+      // Coins
+      for (const c of coinsPickups) {
+        if (!c.taken && aabb(player, c)) {
+          c.taken = true; coins++; score += 100; SFX.coin();
+        }
+      }
+
+      // Flagpole win
+      for (const t of tiles) {
+        if (t.type === "F" && aabb(player, t)) {
+          win = true; score += 1500; SFX.power();
+        }
+      }
+
+      // Items
+      for (const it of items) {
+        if (!it.active) continue;
+        if (it.kind === "mushroom") {
+          it.vy = Math.min(it.vy + 0.25, 5);
+          it.x += it.vx;
+          for (const t of tiles) if (solid(t) && aabb(it, t)) { it.x -= it.vx; it.vx *= -1; break; }
+          it.y += it.vy;
+          for (const t of tiles) if (solid(t) && aabb(it, t) && it.vy > 0) { it.y = t.y - it.h; it.vy = 0; }
+        }
+        if (aabb(player, it)) {
+          it.active = false;
+          if (!player.big) { player.big = true; player.h = 20; player.y -= 4; }
+          if (it.kind === "flower") player.fire = true;
+          score += 500; SFX.power();
+        }
+      }
+
+      // Fireballs
+      for (const f of fireballs) {
+        if (!f.active) continue;
+        f.vy = Math.min(f.vy + 0.24, 4.5);
+        f.x += f.vx;
+        for (const t of tiles) if (solid(t) && aabb(f, t)) { f.active = false; addParticles(f.x, f.y, "#f97316", 4); break; }
+        f.y += f.vy;
+        for (const t of tiles) if (solid(t) && aabb(f, t) && f.vy > 0) { f.y = t.y - f.h; f.vy = -3.1; }
+        for (const e of enemies) {
+          if (e.alive && aabb(f, e)) {
+            e.alive = false; f.active = false; score += 200;
+            addParticles(e.x + 7, e.y + 7, "#ef4444", 6);
+            SFX.stomp();
+          }
+        }
+        if (f.x < camX - 20 || f.x > camX + canvas.width + 20) f.active = false;
+      }
+
+      // Enemies
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        e.vy = Math.min(e.vy + 0.25, 6);
+        e.x += e.vx;
+        for (const t of tiles) if (solid(t) && aabb(e, t)) { e.x -= e.vx; e.vx *= -1; break; }
+        e.y += e.vy;
+        for (const t of tiles) if (solid(t) && aabb(e, t) && e.vy > 0) { e.y = t.y - e.h; e.vy = 0; }
+        if (aabb(player, e)) {
+          const stomping = player.vy > 0 && (player.y + player.h - player.vy) <= e.y + 6;
+          if (stomping) {
+            e.alive = false; player.vy = -4.2; score += 150;
+            addParticles(e.x + 7, e.y + 7, "#a16207", 5);
+            SFX.stomp();
+          } else {
+            hurtOrDie();
+          }
+        }
+      }
+
+      // Particles
+      for (const pt of particles) {
+        pt.vy += 0.16; pt.x += pt.vx; pt.y += pt.vy; pt.life--;
+      }
+      particles = particles.filter(pt => pt.life > 0);
+
+      document.getElementById("score").textContent = String(score).padStart(6, "0");
+      document.getElementById("coins").textContent = String(coins).padStart(2, "0");
+      document.getElementById("time").textContent = String(timeLeft).padStart(3, "0");
+    }
+
+    // Dynamic sky: day -> dark starry night in the middle -> day
+    function getSkyColor() {
+      const progress = Math.min(1, Math.max(0, (camX + canvas.width * 0.5) / levelWidth));
+      const nightFactor = Math.max(0, 1 - Math.abs(progress - 0.52) * 3.4); // peaks around 52%
+      const day = [92, 148, 252], night = [19, 29, 66];
+      const mix = day.map((d, i) => Math.round(d + (night[i] - d) * nightFactor));
+      return { css: `rgb(${mix[0]},${mix[1]},${mix[2]})`, night: nightFactor };
+    }
+
+    function drawMario() {
+      ctx.save();
+      if (player.invuln > 0 && Math.floor(player.invuln / 4) % 2 === 0) ctx.globalAlpha = 0.45;
+      const px = Math.floor(player.x), py = Math.floor(player.y);
+      const hat = player.fire ? "#f8fafc" : "#dc2626";
+      const shirt = player.fire ? "#ef4444" : "#dc2626";
+      const overalls = player.fire ? "#f97316" : "#2563eb";
+      const skin = "#fed7aa";
+
+      ctx.translate(px + player.w / 2, py);
+      ctx.scale(player.dir, 1);
+
+      const h = player.h;
+      // Cap
+      ctx.fillStyle = hat;
+      ctx.fillRect(-5, 0, 10, 3);
+      ctx.fillRect(-4, 3, 11, 2);
+      // Head
+      ctx.fillStyle = skin;
+      ctx.fillRect(-5, 5, 9, 4);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(1, 6, 2, 2);
+      // Torso
+      ctx.fillStyle = overalls;
+      ctx.fillRect(-5, 9, 10, h - 13);
+      ctx.fillStyle = shirt;
+      ctx.fillRect(-3, 9, 6, 3);
+      // Legs (run animation)
+      const stride = Math.sin(player.anim) * 2.5;
+      ctx.fillStyle = "#451a03";
+      ctx.fillRect(-5 + stride * 0.5, h - 4, 4, 4);
+      ctx.fillRect(1 - stride * 0.5, h - 4, 4, 4);
+      ctx.restore();
+    }
+
+    function draw() {
+      const sky = getSkyColor();
+      ctx.fillStyle = sky.css;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Stars & skyline in dark middle section
+      if (sky.night > 0.15) {
+        ctx.save();
+        ctx.globalAlpha = sky.night * 0.9;
+        ctx.fillStyle = "#f8fafc";
+        for (const s of stars) {
+          const sx = ((s.x - camX * 0.15) % canvas.width + canvas.width) % canvas.width;
+          const blink = 0.5 + 0.5 * Math.sin(worldTime * 0.08 + s.phase);
+          ctx.globalAlpha = sky.night * blink;
+          ctx.fillRect(sx, s.y, s.size, s.size);
+        }
+        ctx.globalAlpha = sky.night * 0.45;
+        ctx.fillStyle = "#334155";
+        for (let i = 0; i < 18; i++) {
+          const bw = 22 + (i % 3) * 10;
+          const bh = 28 + ((i * 19) % 42);
+          const bx = ((i * 38 - camX * 0.25) % (canvas.width + 80)) - 40;
+          ctx.fillRect(bx, canvas.height - 32 - bh, bw, bh);
+        }
+        ctx.restore();
+      }
+
+      // Parallax hills
+      ctx.fillStyle = sky.night > 0.5 ? "#14532d" : "#22c55e";
+      for (let i = 0; i < 10; i++) {
+        const hx = i * 190 - camX * 0.4;
+        ctx.beginPath();
+        ctx.arc(hx + 50, canvas.height - 26, 46, Math.PI, 0);
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.translate(-Math.floor(camX), 0);
+
+      for (const t of tiles) {
+        const by = t.bump ? -Math.sin((t.bump / 6) * Math.PI) * 3 : 0;
+        if (t.type === "#") {
+          ctx.fillStyle = "#b45309";
+          ctx.fillRect(t.x, t.y, TILE, TILE);
+          ctx.fillStyle = "#16a34a";
+          ctx.fillRect(t.x, t.y, TILE, 3);
+          ctx.strokeStyle = "#78350f";
+          ctx.strokeRect(t.x + 0.5, t.y + 0.5, TILE - 1, TILE - 1);
+        } else if (t.type === "B") {
+          ctx.fillStyle = "#c2410c";
+          ctx.fillRect(t.x, t.y + by, TILE, TILE);
+          ctx.strokeStyle = "#fdba74";
+          ctx.strokeRect(t.x + 1.5, t.y + by + 1.5, TILE - 3, TILE - 3);
+        } else if (t.type === "?" || t.type === "M") {
+          ctx.fillStyle = t.used ? "#78716c" : "#eab308";
+          ctx.fillRect(t.x, t.y + by, TILE, TILE);
+          ctx.strokeStyle = "#1e293b";
+          ctx.strokeRect(t.x + 0.5, t.y + by + 0.5, TILE - 1, TILE - 1);
+          if (!t.used) {
+            ctx.fillStyle = "#fef9c3";
+            ctx.font = "bold 10px monospace";
+            ctx.fillText("?", t.x + 5, t.y + by + 12);
+          }
+        } else if (t.type === "P") {
+          ctx.fillStyle = "#16a34a";
+          ctx.fillRect(t.x - 2, t.y, TILE + 4, TILE);
+          ctx.fillStyle = "#4ade80";
+          ctx.fillRect(t.x, t.y + 2, 4, TILE - 4);
+          ctx.strokeStyle = "#052e16";
+          ctx.strokeRect(t.x - 1.5, t.y + 0.5, TILE + 3, TILE - 1);
+        } else if (t.type === "|") {
+          ctx.fillStyle = "#15803d";
+          ctx.fillRect(t.x, t.y, TILE, TILE);
+          ctx.fillStyle = "#4ade80";
+          ctx.fillRect(t.x + 2, t.y, 4, TILE);
+        } else if (t.type === "^") {
+          ctx.fillStyle = "#92400e";
+          ctx.fillRect(t.x + 2, t.y + 6, 3, 10);
+          ctx.fillRect(t.x + 11, t.y + 6, 3, 10);
+          ctx.fillRect(t.x, t.y + 8, TILE, 3);
+        } else if (t.type === "F") {
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillRect(t.x + 7, t.y, 3, TILE * 5);
+          ctx.fillStyle = "#22c55e";
+          ctx.fillRect(t.x + 10, t.y + 4, 14, 10);
+        }
+      }
+
+      // Coins
+      for (const c of coinsPickups) {
+        if (c.taken) continue;
+        const w = Math.max(2, Math.abs(Math.cos(worldTime * 0.1)) * c.w);
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(c.x + (c.w - w) / 2, c.y, w, c.h);
+      }
+
+      // Power-ups
+      for (const it of items) {
+        if (!it.active) continue;
+        ctx.fillStyle = it.kind === "flower" ? "#f97316" : "#ef4444";
+        ctx.fillRect(it.x, it.y, it.w, it.h);
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(it.x + 3, it.y + 2, 3, 3);
+        ctx.fillRect(it.x + 8, it.y + 2, 3, 3);
+      }
+
+      // Fireballs
+      for (const f of fireballs) {
+        if (!f.active) continue;
+        ctx.fillStyle = "#fb923c";
+        ctx.fillRect(f.x, f.y, f.w, f.h);
+      }
+
+      // Goombas
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        ctx.fillStyle = "#92400e";
+        ctx.fillRect(e.x, e.y, e.w, e.h);
+        ctx.fillStyle = "#fef3c7";
+        ctx.fillRect(e.x + 2, e.y + 4, 3, 3);
+        ctx.fillRect(e.x + 9, e.y + 4, 3, 3);
+      }
+
+      // Particles
+      for (const pt of particles) {
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x, pt.y, 3, 3);
+      }
+
+      drawMario();
+      ctx.restore();
+
+      if (dead || win) {
+        ctx.fillStyle = "rgba(0,0,0,0.72)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 18px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(win ? "COURSE CLEAR! (R)" : "GAME OVER (R)", canvas.width / 2, canvas.height / 2);
+        ctx.textAlign = "left";
+      }
+    }
+
+    loadLevel();
+    (function loop() { update(); draw(); requestAnimationFrame(loop); })();
+  </script>
+</body>
+</html>
