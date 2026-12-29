@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Retro Mario — All Worlds</title>
+    <title>Retro Mario — Queen Dragon Edition</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -15,8 +15,8 @@
           align-items: center;
           justify-content: center;
           min-height: 100vh;
-          gap: 10px;
-          padding: 12px;
+          gap: 8px;
+          padding: 10px;
         }
         .topbar {
           width: min(96vw, 980px);
@@ -24,18 +24,13 @@
           flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
-          gap: 10px;
+          gap: 8px;
           background: #0f172a;
           border: 1px solid #334155;
           border-radius: 8px;
-          padding: 8px 12px;
+          padding: 7px 12px;
         }
-        .controls {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          font-size: 13px;
-        }
+        .controls { display: flex; align-items: center; gap: 8px; font-size: 13px; }
         select, button {
           background: #1e293b;
           color: #f8fafc;
@@ -51,13 +46,24 @@
         .hud {
           width: min(96vw, 980px);
           display: flex;
+          flex-wrap: wrap;
           justify-content: space-between;
-          gap: 12px;
-          font-size: clamp(12px, 2vw, 18px);
+          align-items: center;
+          gap: 10px;
+          font-size: clamp(11px, 1.8vw, 16px);
           font-weight: 800;
-          letter-spacing: 1px;
+          letter-spacing: 0.5px;
           text-shadow: 2px 2px 0 #000;
         }
+        .badge {
+          padding: 2px 7px;
+          border-radius: 999px;
+          font-size: 12px;
+          background: #1e293b;
+          border: 1px solid #475569;
+        }
+        .badge.active-fire { background: #9a3412; border-color: #fb923c; color: #ffedd5; }
+        .badge.active-fly { background: #1e40af; border-color: #60a5fa; color: #dbeafe; }
         canvas {
           width: min(96vw, 980px);
           height: auto;
@@ -68,7 +74,7 @@
           box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
           background: #1b2a52;
         }
-        .hint { color: #94a3b8; font-size: 13px; text-align: center; }
+        .hint { color: #94a3b8; font-size: 12px; text-align: center; }
     </style>
 </head>
 <body>
@@ -80,11 +86,14 @@
         <button id="nextBtn">Next ▶</button>
     </div>
     <div class="controls">
+        <span id="fireBadge" class="badge">FIRE: OFF</span>
+        <span id="flyBadge" class="badge">FLY: 0s</span>
         <button id="restartBtn">Restart (R)</button>
     </div>
 </div>
 
 <div class="hud">
+    <div>LIVES <span id="lives">❤️❤️❤️❤️❤️</span></div>
     <div>SCORE <span id="score">000000</span></div>
     <div>COINS <span id="coins">00</span></div>
     <div>WORLD <span id="world">1-1</span></div>
@@ -92,7 +101,7 @@
 </div>
 
 <canvas id="game" width="320" height="240"></canvas>
-<p class="hint">Move: A/D or Arrows · Jump: Space/W/Up · Fireball: Shift/F · Restart: R</p>
+<p class="hint">Move: A/D or Arrows · Jump/Fly: Space/W/Up · Fireball: Shift/F · Secret Warp Bricks glow faintly · Restart: R</p>
 
 <script>
     const canvas = document.getElementById("game");
@@ -119,17 +128,23 @@
     }
     const SFX = {
       jump: () => beep(540, 0.11, "square", 0.05),
+      fly: () => beep(660, 0.06, "triangle", 0.04),
       coin: () => { beep(988, 0.06); beep(1319, 0.14, "square", 0.05, 0.06); },
       bump: () => beep(150, 0.07, "triangle", 0.09),
       stomp: () => beep(240, 0.08, "square", 0.07),
+      check: () => [523, 659, 784].forEach((f, i) => beep(f, 0.08, "triangle", 0.06, i * 0.06)),
       power: () => [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.07, "square", 0.05, i * 0.055)),
+      warp: () => [440, 587, 784, 1046].forEach((f, i) => beep(f, 0.09, "sine", 0.06, i * 0.05)),
       fire: () => beep(720, 0.07, "sawtooth", 0.04),
+      hurt: () => [320, 220].forEach((f, i) => beep(f, 0.12, "sawtooth", 0.06, i * 0.08)),
       die: () => [390, 310, 230, 140].forEach((f, i) => beep(f, 0.12, "sawtooth", 0.06, i * 0.1))
     };
 
     // Legend:
-    // # ground   B brick   ? coin block   M mushroom/flower block   P pipe top   | pipe body
-    // G goomba   C coin    ^ fence        F flagpole
+    // # ground   B brick   ? coin block   M mushroom/flower   W wing (fly) block
+    // S secret shortcut warp   K checkpoint flag
+    // P pipe top | pipe body   ^ fence   C coin   F flagpole
+    // G goomba   O koopa shell walker   T flame spitter   Q Queen Dragon Boss
     const HANDCRAFTED = {
       "1-1": {
         theme: "day-mid-night",
@@ -140,12 +155,12 @@
           "                                                                                                                    ",
           "                                                                                                                    ",
           "                                                                                                                    ",
-          "                                                                                                                    ",
+          "                                  C C C                                                                             ",
           "                                                                                                          F         ",
-          "               ? B ? B ?                                     ?   M   ?                                      |         ",
-          "                                   C   C                                       B B B                        |         ",
-          "                         P          BBB          P        G          ^   G              P       G         |         ",
-          "                         |                       |        #          #   #              |       #         |         ",
+          "               ? B W B ?               S                         ?   M   ?                                |         ",
+          "                                   C   C                                       B B B                      |         ",
+          "                         P          BBB          K        G    O     ^   G         T    P       G         |         ",
+          "                         |                       #        #    #     #   #         #    |       #         |         ",
           "##############   #########   #############   #######   ###   #############   ############   ######################"
         ]
       },
@@ -159,11 +174,11 @@
           "B                                                                                                                  B",
           "B                                                                                                                  B",
           "B                                                                                                                  B",
-          "B        ? M ?             C C C                         ? ? ?                                            F        B",
+          "B        ? M ?             C C C                         ? W ?                  S                         F        B",
           "B                     BBBBBBBBBB       BBB                                   BBB                          |        B",
-          "B                                             P       C         C                          G              |        B",
-          "B              G            G                 |      BBB       BBB           G             #              |        B",
-          "B              #            #                 |                                            #              |        B",
+          "B                                             K       C         C                          O              |        B",
+          "B              G            O                 #      BBB       BBB       T   G             #              |        B",
+          "B              #            #                 #                          #   #             #              |        B",
           "####################################   ##########   ##################   #####################   ###################"
         ]
       },
@@ -176,12 +191,12 @@
           "                                                                                                                    ",
           "                                                                                                                    ",
           "                                                                                                                    ",
-          "                                                                                                                    ",
-          "                                 C C C                                                                    F         ",
-          "                  BBB           #######         M                       ? B ?                             |         ",
+          "                                   C C C                                                                            ",
+          "                                 #########                                                                F         ",
+          "                  BWB           #######         M              K        ? B ?                             |         ",
           "        ####                                          #####                      ####                     |         ",
-          "                        G                                       G                            G            |         ",
-          "                   #####                                   #####                                          |         ",
+          "                        O                                       G      T                     G            |         ",
+          "                   #####                                   #####       #                                  |         ",
           "###########   #############   ####   #####   ########   ####   ######   #####   ####   ########   ##################"
         ]
       },
@@ -195,64 +210,75 @@
           "B                                                                                                                  B",
           "B                                                                                                                  B",
           "B                                                                                                                  B",
-          "B                                                                                                         F        B",
-          "B              ? M ?                     B B B                         ? B ?                              |        B",
+          "B                                                                                          Q              F        B",
+          "B              ? M W                     B B B                         ? B ?                              |        B",
           "B                                                       C C                                               |        B",
-          "B        G              P        G                    BBBBBBB        G           P         G              |        B",
-          "B        #              |        #                                   #           |         #              |        B",
+          "B        G              P        T           K        BBBBBBB        O           P         G              |        B",
+          "B        #              |        #           #                       #           |         #              |        B",
           "###############   #########   ########   #####   ###############   ########   #######   ############################"
         ]
       }
     };
 
-    // Deterministic generator for Worlds 2-1 through 8-4 (all 32 levels playable)
     function generateLevel(world, stage) {
       const id = `${world}-${stage}`;
       if (HANDCRAFTED[id]) return { id, ...HANDCRAFTED[id] };
 
       const themes = ["day", "underground", "night", "castle"];
       const theme = stage === 4 ? "castle" : stage === 2 ? "underground" : (world % 2 === 0 ? "night" : themes[(world + stage) % 3]);
-      const cols = 100 + world * 8 + stage * 4;
+      const cols = 104 + world * 6 + stage * 4;
       const rows = Array.from({ length: 13 }, () => Array(cols).fill(" "));
 
-      // Ceiling for underground/castle
       if (theme === "underground" || theme === "castle") {
         for (let c = 0; c < cols; c++) rows[0][c] = "B";
       }
-
-      // Ground with scaling gaps
       for (let c = 0; c < cols; c++) rows[12][c] = "#";
+
       let seed = world * 97 + stage * 31;
       const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
-      for (let c = 14; c < cols - 18; c += 11 + Math.floor(rand() * 5)) {
-        const gap = 2 + (rand() < 0.35 + world * 0.04 ? 1 : 0);
-        for (let g = 0; g < gap; g++) if (c + g < cols - 14) rows[12][c + g] = " ";
+      for (let c = 14; c < cols - 22; c += 12 + Math.floor(rand() * 5)) {
+        const gap = 2 + (rand() < 0.3 + world * 0.03 ? 1 : 0);
+        for (let g = 0; g < gap; g++) if (c + g < cols - 18) rows[12][c + g] = " ";
       }
 
-      // Pipes, blocks, coins, enemies
-      for (let c = 10; c < cols - 16; c += 7 + Math.floor(rand() * 4)) {
-        if (rows[12][c] !== "#") continue;
+      // Checkpoint near middle
+      const mid = Math.floor(cols * 0.48);
+      rows[10][mid] = "K";
+      rows[11][mid] = "#";
+      rows[12][mid] = "#";
+
+      // Secret shortcut block earlier in stage
+      rows[8][22] = "S";
+
+      for (let c = 10; c < cols - 20; c += 8 + Math.floor(rand() * 4)) {
+        if (Math.abs(c - mid) < 4 || rows[12][c] !== "#") continue;
         const r = rand();
-        if (r < 0.25) {
+        if (r < 0.22) {
           rows[10][c] = "P"; rows[11][c] = "|";
-        } else if (r < 0.62) {
-          const y = 8 + (rand() < 0.4 ? 1 : 0);
-          rows[y][c] = rand() < 0.25 ? "M" : "?";
-          if (c + 1 < cols - 14) rows[y][c + 1] = "B";
-          if (c + 2 < cols - 14) rows[y][c + 2] = "?";
+        } else if (r < 0.58) {
+          const y = 8 + (rand() < 0.35 ? 1 : 0);
+          rows[y][c] = rand() < 0.2 ? "W" : rand() < 0.35 ? "M" : "?";
+          if (c + 1 < cols - 18) rows[y][c + 1] = "B";
+          if (c + 2 < cols - 18) rows[y][c + 2] = "?";
         } else {
           rows[9][c] = "C";
-          if (c + 1 < cols - 14) rows[9][c + 1] = "C";
+          if (c + 1 < cols - 18) rows[9][c + 1] = "C";
           rows[10][c] = "^";
         }
-        if (rand() < 0.45 + world * 0.03) {
-          rows[10][c + 2] = "G";
+
+        if (rand() < 0.55 + world * 0.03) {
+          const et = rand();
+          rows[10][c + 2] = et < 0.45 ? "G" : et < 0.8 ? "O" : "T";
           rows[11][c + 2] = "#";
         }
       }
 
-      // Flagpole at end
+      if (stage === 4) {
+        rows[7][cols - 20] = "Q";
+        for (let c = cols - 28; c < cols; c++) rows[12][c] = "#";
+      }
+
       const fx = cols - 10;
       rows[7][fx] = "F";
       for (let y = 8; y <= 11; y++) rows[y][fx] = "|";
@@ -266,127 +292,154 @@
       for (let s = 1; s <= 4; s++) ALL_LEVELS.push(generateLevel(w, s));
     }
 
-    // Populate Level Select dropdown
     const levelSelect = document.getElementById("levelSelect");
     ALL_LEVELS.forEach((lvl, idx) => {
       const opt = document.createElement("option");
       opt.value = idx;
-      opt.textContent = `World ${lvl.id} (${lvl.theme})`;
+      opt.textContent = `World ${lvl.id} (${lvl.theme}${lvl.id.endsWith("-4") ? " + Dragon Boss" : ""})`;
       levelSelect.appendChild(opt);
     });
 
     let currentIdx = 0;
-    levelSelect.addEventListener("change", () => {
-      currentIdx = Number(levelSelect.value);
-      loadLevel(currentIdx);
-    });
-    document.getElementById("prevBtn").addEventListener("click", () => {
-      currentIdx = (currentIdx - 1 + ALL_LEVELS.length) % ALL_LEVELS.length;
-      loadLevel(currentIdx);
-    });
-    document.getElementById("nextBtn").addEventListener("click", () => {
-      currentIdx = (currentIdx + 1) % ALL_LEVELS.length;
-      loadLevel(currentIdx);
-    });
-    document.getElementById("restartBtn").addEventListener("click", () => loadLevel(currentIdx));
+    levelSelect.addEventListener("change", () => loadLevel(Number(levelSelect.value), true));
+    document.getElementById("prevBtn").addEventListener("click", () => loadLevel((currentIdx - 1 + ALL_LEVELS.length) % ALL_LEVELS.length, true));
+    document.getElementById("nextBtn").addEventListener("click", () => loadLevel((currentIdx + 1) % ALL_LEVELS.length, true));
+    document.getElementById("restartBtn").addEventListener("click", () => loadLevel(currentIdx, true));
 
     const keys = {};
     let jumpBuffer = 0;
     addEventListener("keydown", (e) => {
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
-      if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW")) jumpBuffer = 7;
+      if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW")) jumpBuffer = 8;
       if (!keys[e.code] && (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyF")) tryFireball();
-      if (e.code === "KeyR") loadLevel(currentIdx);
-      if (e.code === "Enter" && win) {
-        currentIdx = (currentIdx + 1) % ALL_LEVELS.length;
-        loadLevel(currentIdx);
-      }
+      if (e.code === "KeyR") loadLevel(currentIdx, true);
+      if (e.code === "Enter" && win) loadLevel((currentIdx + 1) % ALL_LEVELS.length, true);
       keys[e.code] = true;
     });
     addEventListener("keyup", (e) => { keys[e.code] = false; });
 
-    const stars = Array.from({ length: 56 }, (_, i) => ({
+    const stars = Array.from({ length: 64 }, (_, i) => ({
       x: (i * 79) % 1920,
-      y: 10 + ((i * 41) % 115),
+      y: 10 + ((i * 41) % 118),
       size: (i % 3 === 0) ? 2 : 1,
       phase: i * 0.75
     }));
-    const clouds = Array.from({ length: 12 }, (_, i) => ({
-      x: i * 210 + 40,
-      y: 26 + (i % 3) * 18,
-      scale: 0.85 + (i % 2) * 0.35
+    const clouds = Array.from({ length: 14 }, (_, i) => ({
+      x: i * 190 + 30,
+      y: 22 + (i % 3) * 18,
+      scale: 0.8 + (i % 3) * 0.25
     }));
 
-    let tiles = [], enemies = [], items = [], coinsPickups = [], fireballs = [], particles = [];
-    let score = 0, coins = 0, timeLeft = 400, timeAcc = 0, camX = 0, worldTime = 0;
-    let dead = false, win = false, levelWidth = 1600, currentTheme = "day-mid-night";
+    let tiles = [], enemies = [], items = [], coinsPickups = [], fireballs = [], enemyFlames = [], particles = [];
+    let boss = null;
+    let score = 0, coins = 0, lives = 5, timeLeft = 400, timeAcc = 0, camX = 0, worldTime = 0;
+    let dead = false, gameOver = false, win = false, levelWidth = 1600, currentTheme = "day-mid-night";
+    let checkpoint = { x: 40, y: 110 };
+    let bannerText = "", bannerTimer = 0;
 
     const player = {
-      x: 40, y: 120, w: 12, h: 16,
+      x: 40, y: 110, w: 12, h: 16,
       vx: 0, vy: 0, dir: 1,
-      big: false, fire: false,
+      big: false, fire: false, flyTimer: 0,
       grounded: false, coyote: 0,
       invuln: 0, anim: 0
     };
 
-    function loadLevel(idx = 0) {
+    function showBanner(msg) { bannerText = msg; bannerTimer = 110; }
+
+    function loadLevel(idx = 0, resetLives = false) {
       const lvl = ALL_LEVELS[idx];
       currentIdx = idx;
       currentTheme = lvl.theme;
       levelSelect.value = String(idx);
       document.getElementById("world").textContent = lvl.id;
 
-      tiles = []; enemies = []; items = []; coinsPickups = []; fireballs = []; particles = [];
-      dead = false; win = false; camX = 0; timeLeft = 400; timeAcc = 0; jumpBuffer = 0;
-      player.x = 40; player.y = 110; player.vx = 0; player.vy = 0; player.dir = 1;
-      player.big = false; player.fire = false; player.h = 16; player.grounded = false; player.coyote = 0; player.invuln = 0;
+      if (resetLives) lives = 5;
+      tiles = []; enemies = []; items = []; coinsPickups = []; fireballs = []; enemyFlames = []; particles = [];
+      boss = null;
+      dead = false; gameOver = false; win = false; camX = 0; timeLeft = 400; timeAcc = 0; jumpBuffer = 0;
+      checkpoint = { x: 40, y: 110 };
+      respawnAtCheckpoint(false);
 
       let maxCols = 0;
       lvl.grid.forEach((row, r) => {
         maxCols = Math.max(maxCols, row.length);
         for (let c = 0; c < row.length; c++) {
           const ch = row[c], x = c * TILE, y = r * TILE;
-          if ("#B?MP|F^".includes(ch)) tiles.push({ x, y, w: TILE, h: TILE, type: ch, used: false, bump: 0 });
-          else if (ch === "G") enemies.push({ x, y, w: 14, h: 14, vx: -0.65 - Math.floor(idx / 8) * 0.12, vy: 0, alive: true });
-          else if (ch === "C") coinsPickups.push({ x: x + 4, y: y + 3, w: 8, h: 10, taken: false });
+          if ("#B?MWSKP|F^".includes(ch)) {
+            tiles.push({ x, y, w: TILE, h: TILE, type: ch, used: false, bump: 0, reached: false });
+          } else if (ch === "G") {
+            enemies.push({ kind: "goomba", x, y, w: 14, h: 14, vx: -0.68 - Math.floor(idx / 8) * 0.12, vy: 0, alive: true });
+          } else if (ch === "O") {
+            enemies.push({ kind: "koopa", x, y: y - 2, w: 14, h: 16, vx: -0.8, vy: 0, alive: true, shell: false, kicked: false });
+          } else if (ch === "T") {
+            enemies.push({ kind: "turret", x, y, w: 14, h: 14, vx: 0, vy: 0, alive: true, fireCD: 90 + (c % 50) });
+          } else if (ch === "Q") {
+            boss = { x, y, w: 34, h: 28, hp: 5, maxHp: 5, vy: 0, baseY: y, dir: -1, fireCD: 75, alive: true, hurtTimer: 0 };
+          } else if (ch === "C") {
+            coinsPickups.push({ x: x + 4, y: y + 3, w: 8, h: 10, taken: false });
+          }
         }
       });
       levelWidth = maxCols * TILE;
+      showBanner(boss ? `WORLD ${lvl.id} — DEFEAT QUEEN DRAGON!` : `WORLD ${lvl.id}`);
     }
 
-    const solid = t => "#B?MP|".includes(t.type);
+    function respawnAtCheckpoint(keepBanner = true) {
+      dead = false;
+      player.x = checkpoint.x;
+      player.y = checkpoint.y - 10;
+      player.vx = 0; player.vy = 0;
+      player.grounded = false; player.coyote = 0;
+      player.invuln = 90;
+      player.flyTimer = 0;
+      enemyFlames = [];
+      camX = Math.max(0, player.x - 100);
+      if (keepBanner) showBanner("RESPAWNED AT CHECKPOINT!");
+    }
+
+    const solid = t => "#B?MWS P|".includes(t.type) && t.type !== " ";
     const aabb = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
     function addParticles(x, y, color, count = 6) {
       for (let i = 0; i < count; i++) {
         particles.push({
           x, y,
-          vx: (Math.random() - 0.5) * 3.2,
-          vy: -Math.random() * 3.5 - 1,
-          life: 24 + Math.random() * 12,
+          vx: (Math.random() - 0.5) * 3.4,
+          vy: -Math.random() * 3.6 - 1,
+          life: 24 + Math.random() * 14,
           color
         });
       }
     }
 
     function tryFireball() {
-      if (!player.fire || dead || win) return;
-      if (fireballs.filter(f => f.active).length >= 2) return;
+      if (!player.fire || dead || gameOver || win) return;
+      if (fireballs.filter(f => f.active).length >= 3) return;
       fireballs.push({
         x: player.x + (player.dir > 0 ? player.w : -6),
         y: player.y + player.h * 0.45,
-        w: 6, h: 6, vx: player.dir * 4.2, vy: -1.2, active: true
+        w: 6, h: 6, vx: player.dir * 4.5, vy: -1.2, active: true
       });
       SFX.fire();
     }
 
-    function hurtOrDie() {
-      if (player.invuln > 0 || dead || win) return;
+    function loseLifeOrShrink() {
+      if (player.invuln > 0 || dead || gameOver || win) return;
       if (player.big || player.fire) {
         player.big = false; player.fire = false; player.h = 16; player.y += 4;
-        player.invuln = 75; SFX.bump();
+        player.invuln = 85;
+        SFX.hurt();
+        return;
+      }
+      lives--;
+      if (lives <= 0) {
+        lives = 0;
+        gameOver = true;
+        SFX.die();
       } else {
-        dead = true; player.vy = -5.5; SFX.die();
+        SFX.die();
+        respawnAtCheckpoint(true);
       }
     }
 
@@ -395,7 +448,7 @@
       if (t.used) { SFX.bump(); return; }
       if (t.type === "?") {
         t.used = true; coins++; score += 200;
-        addParticles(t.x + 8, t.y + 4, "#fbbf24", 5); SFX.coin();
+        addParticles(t.x + 8, t.y + 4, "#fbbf24", 6); SFX.coin();
       } else if (t.type === "M") {
         t.used = true;
         items.push({
@@ -404,6 +457,20 @@
           vx: player.big ? 0 : 1.1, vy: 0, active: true
         });
         SFX.power();
+      } else if (t.type === "W") {
+        t.used = true;
+        items.push({ kind: "wing", x: t.x + 1, y: t.y - TILE, w: 14, h: 14, vx: 0.7, vy: -1.5, active: true });
+        SFX.power();
+      } else if (t.type === "S") {
+        t.used = true;
+        const skipTo = Math.min(levelWidth - 180, player.x + 420);
+        player.x = skipTo;
+        player.y = 70;
+        coins += 10;
+        score += 1000;
+        addParticles(player.x + 6, player.y + 8, "#38bdf8", 12);
+        showBanner("HIDDEN SHORTCUT! +10 COINS");
+        SFX.warp();
       } else if (t.type === "B" && player.big) {
         t.type = "broken"; score += 50;
         addParticles(t.x + 8, t.y + 8, "#d97706", 8); SFX.bump();
@@ -412,30 +479,34 @@
 
     function update() {
       worldTime++;
-      if (dead) { player.vy = Math.min(player.vy + 0.25, 6); player.y += player.vy; return; }
-      if (win) return;
+      if (bannerTimer > 0) bannerTimer--;
+      if (gameOver || win) return;
 
       timeAcc += 1 / 60;
-      if (timeAcc >= 1) { timeAcc -= 1; timeLeft = Math.max(0, timeLeft - 1); if (!timeLeft) hurtOrDie(); }
+      if (timeAcc >= 1) { timeAcc -= 1; timeLeft = Math.max(0, timeLeft - 1); if (!timeLeft) loseLifeOrShrink(); }
       if (player.invuln > 0) player.invuln--;
+      if (player.flyTimer > 0) player.flyTimer--;
       if (jumpBuffer > 0) jumpBuffer--;
 
       const left = keys.ArrowLeft || keys.KeyA;
       const right = keys.ArrowRight || keys.KeyD;
       const holdingJump = keys.Space || keys.ArrowUp || keys.KeyW;
 
-      if (left) { player.vx = Math.max(player.vx - 0.24, -2.35); player.dir = -1; }
-      else if (right) { player.vx = Math.min(player.vx + 0.24, 2.35); player.dir = 1; }
+      if (left) { player.vx = Math.max(player.vx - 0.25, -2.45); player.dir = -1; }
+      else if (right) { player.vx = Math.min(player.vx + 0.25, 2.45); player.dir = 1; }
       else player.vx *= 0.82;
 
       player.anim = (Math.abs(player.vx) > 0.25 && player.grounded) ? player.anim + Math.abs(player.vx) * 0.22 : 0;
       if (player.grounded) player.coyote = 6; else if (player.coyote > 0) player.coyote--;
 
-      if (jumpBuffer > 0 && player.coyote > 0) {
-        player.vy = -5.6; player.grounded = false; player.coyote = 0; jumpBuffer = 0; SFX.jump();
+      if (player.flyTimer > 0 && holdingJump) {
+        player.vy = Math.max(player.vy - 0.65, -3.2);
+        if (worldTime % 10 === 0) SFX.fly();
+      } else if (jumpBuffer > 0 && player.coyote > 0) {
+        player.vy = -5.7; player.grounded = false; player.coyote = 0; jumpBuffer = 0; SFX.jump();
       }
       if (!holdingJump && player.vy < -2.2) player.vy *= 0.86;
-      player.vy = Math.min(player.vy + 0.29, 6.8);
+      player.vy = Math.min(player.vy + (player.flyTimer > 0 ? 0.16 : 0.29), 6.8);
 
       player.x += player.vx;
       if (player.x < camX) { player.x = camX; player.vx = 0; }
@@ -450,31 +521,54 @@
         else { player.y = t.y + t.h; player.vy = 0; hitBlock(t); }
       }
 
-      for (const t of tiles) if (t.bump > 0) t.bump--;
-      if (player.y > canvas.height + 30) hurtOrDie();
+      for (const t of tiles) {
+        if (t.bump > 0) t.bump--;
+        if (t.type === "K" && !t.reached && aabb(player, t)) {
+          t.reached = true;
+          checkpoint = { x: t.x, y: t.y };
+          score += 300;
+          showBanner("CHECKPOINT REACHED!");
+          addParticles(t.x + 8, t.y + 4, "#4ade80", 10);
+          SFX.check();
+        }
+        if (t.type === "F" && aabb(player, t)) {
+          if (boss && boss.alive) {
+            showBanner("DEFEAT QUEEN DRAGON FIRST!");
+          } else {
+            win = true; score += 1500; SFX.power();
+          }
+        }
+      }
+
+      if (player.y > canvas.height + 30) loseLifeOrShrink();
 
       const targetCam = Math.max(0, Math.min(levelWidth - canvas.width, player.x - canvas.width * 0.36));
       camX += (targetCam - camX) * 0.14;
 
       for (const c of coinsPickups) if (!c.taken && aabb(player, c)) { c.taken = true; coins++; score += 100; SFX.coin(); }
-      for (const t of tiles) if (t.type === "F" && aabb(player, t)) { win = true; score += 1500; SFX.power(); }
 
+      // Items
       for (const it of items) {
         if (!it.active) continue;
-        if (it.kind === "mushroom") {
-          it.vy = Math.min(it.vy + 0.25, 5); it.x += it.vx;
-          for (const t of tiles) if (solid(t) && aabb(it, t)) { it.x -= it.vx; it.vx *= -1; break; }
-          it.y += it.vy;
-          for (const t of tiles) if (solid(t) && aabb(it, t) && it.vy > 0) { it.y = t.y - it.h; it.vy = 0; }
-        }
+        it.vy = Math.min(it.vy + 0.22, 4.5);
+        it.x += it.vx;
+        for (const t of tiles) if (solid(t) && aabb(it, t)) { it.x -= it.vx; it.vx *= -1; break; }
+        it.y += it.vy;
+        for (const t of tiles) if (solid(t) && aabb(it, t) && it.vy > 0) { it.y = t.y - it.h; it.vy = 0; }
         if (aabb(player, it)) {
           it.active = false;
-          if (!player.big) { player.big = true; player.h = 20; player.y -= 4; }
-          if (it.kind === "flower") player.fire = true;
+          if (it.kind === "wing") {
+            player.flyTimer = 60 * 12;
+            showBanner("WING POWER! HOLD JUMP TO FLY");
+          } else {
+            if (!player.big) { player.big = true; player.h = 20; player.y -= 4; }
+            if (it.kind === "flower") { player.fire = true; showBanner("FIRE POWER! SHIFT/F TO SHOOT"); }
+          }
           score += 500; SFX.power();
         }
       }
 
+      // Player fireballs
       for (const f of fireballs) {
         if (!f.active) continue;
         f.vy = Math.min(f.vy + 0.24, 4.5); f.x += f.vx;
@@ -484,28 +578,118 @@
         for (const e of enemies) if (e.alive && aabb(f, e)) {
           e.alive = false; f.active = false; score += 200; addParticles(e.x + 7, e.y + 7, "#ef4444", 6); SFX.stomp();
         }
+        if (boss && boss.alive && aabb(f, boss)) {
+          f.active = false; damageBoss(1);
+        }
         if (f.x < camX - 20 || f.x > camX + canvas.width + 20) f.active = false;
       }
 
+      // Enemy flames
+      for (const fl of enemyFlames) {
+        if (!fl.active) continue;
+        fl.x += fl.vx; fl.y += fl.vy;
+        if (aabb(player, fl)) { fl.active = false; loseLifeOrShrink(); }
+        if (fl.x < camX - 30 || fl.x > camX + canvas.width + 30 || fl.y > canvas.height + 20) fl.active = false;
+      }
+
+      // Enemies
       for (const e of enemies) {
         if (!e.alive) continue;
-        e.vy = Math.min(e.vy + 0.25, 6); e.x += e.vx;
-        for (const t of tiles) if (solid(t) && aabb(e, t)) { e.x -= e.vx; e.vx *= -1; break; }
-        e.y += e.vy;
-        for (const t of tiles) if (solid(t) && aabb(e, t) && e.vy > 0) { e.y = t.y - e.h; e.vy = 0; }
+        if (e.kind === "turret") {
+          e.fireCD--;
+          if (e.fireCD <= 0 && Math.abs(e.x - player.x) < 220) {
+            e.fireCD = 110;
+            const dir = player.x < e.x ? -1 : 1;
+            enemyFlames.push({ x: e.x + 4, y: e.y + 4, w: 7, h: 7, vx: dir * 2.1, vy: 0, active: true });
+          }
+        } else {
+          e.vy = Math.min(e.vy + 0.25, 6);
+          e.x += e.vx;
+          for (const t of tiles) if (solid(t) && aabb(e, t)) { e.x -= e.vx; e.vx *= -1; break; }
+          e.y += e.vy;
+          for (const t of tiles) if (solid(t) && aabb(e, t) && e.vy > 0) { e.y = t.y - e.h; e.vy = 0; }
+          // Kicked shell defeats other enemies
+          if (e.kind === "koopa" && e.kicked) {
+            for (const o of enemies) if (o !== e && o.alive && aabb(e, o)) {
+              o.alive = false; score += 200; addParticles(o.x + 7, o.y + 7, "#22c55e", 6); SFX.stomp();
+            }
+          }
+        }
+
         if (aabb(player, e)) {
-          if (player.vy > 0 && (player.y + player.h - player.vy) <= e.y + 6) {
-            e.alive = false; player.vy = -4.2; score += 150; addParticles(e.x + 7, e.y + 7, "#a16207", 5); SFX.stomp();
-          } else hurtOrDie();
+          const stomping = player.vy > 0 && (player.y + player.h - player.vy) <= e.y + 7;
+          if (stomping) {
+            if (e.kind === "koopa" && !e.shell) {
+              e.shell = true; e.h = 12; e.y += 4; e.vx = 0; player.vy = -4.0; SFX.stomp();
+            } else if (e.kind === "koopa" && e.shell && !e.kicked) {
+              e.kicked = true; e.vx = player.x < e.x ? 3.2 : -3.2; player.vy = -3.8; SFX.stomp();
+            } else {
+              e.alive = false; player.vy = -4.3; score += 150; addParticles(e.x + 7, e.y + 7, "#a16207", 5); SFX.stomp();
+            }
+          } else {
+            loseLifeOrShrink();
+          }
+        }
+      }
+
+      // Queen Dragon Boss
+      if (boss && boss.alive) {
+        if (boss.hurtTimer > 0) boss.hurtTimer--;
+        boss.x += boss.dir * 0.7;
+        boss.y = boss.baseY + Math.sin(worldTime * 0.05) * 14;
+        if (boss.x < levelWidth - 420) boss.dir = 1;
+        if (boss.x > levelWidth - 200) boss.dir = -1;
+
+        boss.fireCD--;
+        if (boss.fireCD <= 0 && Math.abs(boss.x - player.x) < 260) {
+          boss.fireCD = 85;
+          const dir = player.x < boss.x ? -1 : 1;
+          enemyFlames.push({ x: boss.x + (dir < 0 ? -4 : boss.w), y: boss.y + 10, w: 9, h: 9, vx: dir * 2.5, vy: 0.25, active: true });
+          SFX.fire();
+        }
+
+        if (aabb(player, boss)) {
+          if (player.vy > 0 && (player.y + player.h - player.vy) <= boss.y + 9) {
+            player.vy = -5.0;
+            damageBoss(1);
+          } else {
+            loseLifeOrShrink();
+          }
         }
       }
 
       for (const pt of particles) { pt.vy += 0.16; pt.x += pt.vx; pt.y += pt.vy; pt.life--; }
       particles = particles.filter(pt => pt.life > 0);
 
+      // Update HUD & badges
+      document.getElementById("lives").textContent = "❤️".repeat(lives) + "🖤".repeat(Math.max(0, 5 - lives));
       document.getElementById("score").textContent = String(score).padStart(6, "0");
       document.getElementById("coins").textContent = String(coins).padStart(2, "0");
       document.getElementById("time").textContent = String(timeLeft).padStart(3, "0");
+
+      const fireBadge = document.getElementById("fireBadge");
+      fireBadge.textContent = player.fire ? "FIRE: ON" : "FIRE: OFF";
+      fireBadge.className = "badge" + (player.fire ? " active-fire" : "");
+
+      const flyBadge = document.getElementById("flyBadge");
+      const flySec = Math.ceil(player.flyTimer / 60);
+      flyBadge.textContent = `FLY: ${flySec}s`;
+      flyBadge.className = "badge" + (flySec > 0 ? " active-fly" : "");
+    }
+
+    function damageBoss(dmg) {
+      if (!boss || boss.hurtTimer > 0) return;
+      boss.hp -= dmg;
+      boss.hurtTimer = 24;
+      addParticles(boss.x + 17, boss.y + 14, "#f97316", 10);
+      SFX.stomp();
+      if (boss.hp <= 0) {
+        boss.alive = false;
+        score += 3000;
+        addParticles(boss.x + 17, boss.y + 14, "#facc15", 22);
+        showBanner("QUEEN DRAGON DEFEATED! GRAB THE FLAG");
+        SFX.power();
+      }
     }
 
     function getSky() {
@@ -526,7 +710,6 @@
         grad.addColorStop(0, "#38bdf8"); grad.addColorStop(1, "#e0f2fe");
         return { grad, night: 0 };
       }
-      // day-mid-night (World 1-1)
       const progress = Math.min(1, Math.max(0, (camX + canvas.width * 0.5) / levelWidth));
       const night = Math.max(0, 1 - Math.abs(progress - 0.52) * 3.4);
       const top = [92, 148, 252].map((d, i) => Math.round(d + ([11, 18, 42][i] - d) * night));
@@ -536,19 +719,6 @@
       return { grad, night };
     }
 
-    function drawCloud(x, y, s, night) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(s, s);
-      ctx.fillStyle = night > 0.5 ? "#475569" : "#ffffff";
-      ctx.beginPath();
-      ctx.arc(0, 6, 9, 0, Math.PI * 2);
-      ctx.arc(10, 2, 12, 0, Math.PI * 2);
-      ctx.arc(22, 6, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
     function drawMario() {
       ctx.save();
       if (player.invuln > 0 && Math.floor(player.invuln / 4) % 2 === 0) ctx.globalAlpha = 0.45;
@@ -556,21 +726,25 @@
       const hat = player.fire ? "#f8fafc" : "#e11d48";
       const shirt = player.fire ? "#ef4444" : "#e11d48";
       const overalls = player.fire ? "#f97316" : "#2563eb";
-      const skin = "#fed7aa";
-      const outline = "#0f172a";
 
       ctx.translate(px + player.w / 2, py);
       ctx.scale(player.dir, 1);
 
-      const h = player.h;
-      const stride = Math.sin(player.anim) * 2.4;
+      // Wings when flying
+      if (player.flyTimer > 0) {
+        const flap = Math.sin(worldTime * 0.35) * 4;
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(-11, 4 + flap, 6, 4);
+        ctx.fillRect(-13, 2 + flap, 4, 3);
+      }
 
-      ctx.fillStyle = outline; ctx.fillRect(-6, -1, 13, 6);
+      const h = player.h, stride = Math.sin(player.anim) * 2.4;
+      ctx.fillStyle = "#0f172a"; ctx.fillRect(-6, -1, 13, 6);
       ctx.fillStyle = hat; ctx.fillRect(-5, 0, 10, 3); ctx.fillRect(-4, 3, 12, 2);
-      ctx.fillStyle = outline; ctx.fillRect(-6, 5, 12, 5);
-      ctx.fillStyle = skin; ctx.fillRect(-5, 5, 9, 4);
+      ctx.fillStyle = "#0f172a"; ctx.fillRect(-6, 5, 12, 5);
+      ctx.fillStyle = "#fed7aa"; ctx.fillRect(-5, 5, 9, 4);
       ctx.fillStyle = "#0f172a"; ctx.fillRect(1, 6, 2, 2); ctx.fillRect(4, 7, 3, 2);
-      ctx.fillStyle = outline; ctx.fillRect(-6, 9, 12, h - 12);
+      ctx.fillStyle = "#0f172a"; ctx.fillRect(-6, 9, 12, h - 12);
       ctx.fillStyle = shirt; ctx.fillRect(-5, 9, 10, 3);
       ctx.fillStyle = overalls; ctx.fillRect(-5, 11, 10, h - 14);
       ctx.fillStyle = "#facc15"; ctx.fillRect(-3, 11, 2, 2); ctx.fillRect(2, 11, 2, 2);
@@ -580,18 +754,34 @@
       ctx.restore();
     }
 
-    function drawGoomba(e) {
+    function drawQueenDragon(b) {
       ctx.save();
-      ctx.translate(Math.floor(e.x), Math.floor(e.y));
-      const step = Math.sin(worldTime * 0.16 + e.x * 0.05) * 1.5;
-      ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, 14, 10);
-      ctx.fillStyle = currentTheme === "underground" ? "#0e7490" : "#b45309"; ctx.fillRect(1, 1, 12, 8);
-      ctx.fillStyle = currentTheme === "underground" ? "#22d3ee" : "#d97706"; ctx.fillRect(2, 1, 9, 3);
-      ctx.fillStyle = "#fef3c7"; ctx.fillRect(2, 4, 3, 4); ctx.fillRect(9, 4, 3, 4);
-      ctx.fillStyle = "#0f172a"; ctx.fillRect(3, 5, 2, 2); ctx.fillRect(9, 5, 2, 2);
-      ctx.fillStyle = "#451a03";
-      ctx.fillRect(1 + step * 0.4, 10, 5, 4);
-      ctx.fillRect(8 - step * 0.4, 10, 5, 4);
+      ctx.translate(Math.floor(b.x), Math.floor(b.y));
+      if (b.hurtTimer > 0 && Math.floor(b.hurtTimer / 3) % 2 === 0) ctx.globalAlpha = 0.6;
+      const wingY = Math.sin(worldTime * 0.25) * 4;
+      // Wings
+      ctx.fillStyle = "#7e22ce";
+      ctx.fillRect(4, -6 + wingY, 12, 10);
+      ctx.fillRect(18, -4 - wingY, 12, 8);
+      // Body
+      ctx.fillStyle = "#581c87";
+      ctx.fillRect(0, 4, b.w, b.h - 4);
+      ctx.fillStyle = "#a855f7";
+      ctx.fillRect(2, 6, b.w - 4, b.h - 10);
+      // Crown
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(6, -1, 14, 5);
+      ctx.fillRect(6, -4, 3, 3); ctx.fillRect(12, -5, 3, 4); ctx.fillRect(17, -4, 3, 3);
+      // Eye
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(4, 9, 5, 5);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(5, 10, 2, 3);
+      // HP bar above boss
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, -12, b.w, 4);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(1, -11, ((b.w - 2) * Math.max(0, b.hp)) / b.maxHp, 2);
       ctx.restore();
     }
 
@@ -609,31 +799,20 @@
             : `rgba(248,250,252,${(sky.night * blink).toFixed(2)})`;
           ctx.fillRect(sx, s.y, s.size, s.size);
         }
-        ctx.fillStyle = `rgba(30,41,59,${(sky.night * 0.65).toFixed(2)})`;
-        for (let i = 0; i < 18; i++) {
-          const bw = 22 + (i % 3) * 10;
-          const bh = 28 + ((i * 19) % 42);
-          const bx = ((i * 38 - camX * 0.25) % (canvas.width + 80)) - 40;
-          ctx.fillRect(bx, canvas.height - 32 - bh, bw, bh);
-        }
       }
 
       if (currentTheme !== "underground" && currentTheme !== "castle") {
         for (const cl of clouds) {
           const cx = ((cl.x - camX * 0.22) % (canvas.width + 180) + (canvas.width + 180)) % (canvas.width + 180) - 60;
-          drawCloud(cx, cl.y, cl.scale, sky.night);
+          ctx.save(); ctx.translate(cx, cl.y); ctx.scale(cl.scale, cl.scale);
+          ctx.fillStyle = sky.night > 0.5 ? "#475569" : "#ffffff";
+          ctx.beginPath(); ctx.arc(0, 6, 9, 0, Math.PI * 2); ctx.arc(10, 2, 12, 0, Math.PI * 2); ctx.arc(22, 6, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
         }
         ctx.fillStyle = sky.night > 0.5 ? "#0f3d2e" : "#16a34a";
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 12; i++) {
           const hx = i * 190 - camX * 0.4;
           ctx.beginPath(); ctx.arc(hx + 50, canvas.height - 26, 48, Math.PI, 0); ctx.fill();
-        }
-        ctx.fillStyle = sky.night > 0.5 ? "#14532d" : "#22c55e";
-        for (let i = 0; i < 12; i++) {
-          const bx = i * 120 - camX * 0.65;
-          ctx.beginPath(); ctx.arc(bx + 18, canvas.height - 28, 16, Math.PI, 0);
-          ctx.arc(bx + 34, canvas.height - 28, 20, Math.PI, 0);
-          ctx.arc(bx + 50, canvas.height - 28, 15, Math.PI, 0); ctx.fill();
         }
       }
 
@@ -649,36 +828,40 @@
           ctx.fillRect(t.x + 1, t.y + 3, TILE - 2, TILE - 4);
           if (currentTheme !== "underground" && currentTheme !== "castle") {
             ctx.fillStyle = "#22c55e"; ctx.fillRect(t.x, t.y, TILE, 4);
-            ctx.fillStyle = "#4ade80"; ctx.fillRect(t.x, t.y, TILE, 1.5);
           }
           ctx.strokeStyle = "#0f172a"; ctx.strokeRect(t.x + 0.5, t.y + 0.5, TILE - 1, TILE - 1);
-        } else if (t.type === "B") {
-          ctx.fillStyle = currentTheme === "underground" ? "#0891b2" : currentTheme === "castle" ? "#334155" : "#9a3412";
+        } else if (t.type === "B" || t.type === "S") {
+          ctx.fillStyle = t.type === "S" ? "#38bdf8" : currentTheme === "underground" ? "#0891b2" : currentTheme === "castle" ? "#334155" : "#9a3412";
           ctx.fillRect(t.x, t.y + by, TILE, TILE);
-          ctx.fillStyle = currentTheme === "underground" ? "#22d3ee" : currentTheme === "castle" ? "#64748b" : "#ea580c";
+          ctx.fillStyle = t.type === "S" && !t.used ? "#7dd3fc" : currentTheme === "underground" ? "#22d3ee" : currentTheme === "castle" ? "#64748b" : "#ea580c";
           ctx.fillRect(t.x + 1, t.y + by + 1, TILE - 2, TILE - 2);
           ctx.strokeStyle = "#0f172a"; ctx.strokeRect(t.x + 0.5, t.y + by + 0.5, TILE - 1, TILE - 1);
-        } else if (t.type === "?" || t.type === "M") {
-          ctx.fillStyle = t.used ? "#57534e" : "#ca8a04"; ctx.fillRect(t.x, t.y + by, TILE, TILE);
-          ctx.fillStyle = t.used ? "#78716c" : "#facc15"; ctx.fillRect(t.x + 1, t.y + by + 1, TILE - 2, TILE - 2);
+        } else if (t.type === "?" || t.type === "M" || t.type === "W") {
+          ctx.fillStyle = t.used ? "#57534e" : (t.type === "W" ? "#2563eb" : "#ca8a04");
+          ctx.fillRect(t.x, t.y + by, TILE, TILE);
+          ctx.fillStyle = t.used ? "#78716c" : (t.type === "W" ? "#60a5fa" : "#facc15");
+          ctx.fillRect(t.x + 1, t.y + by + 1, TILE - 2, TILE - 2);
           ctx.strokeStyle = "#0f172a"; ctx.strokeRect(t.x + 0.5, t.y + by + 0.5, TILE - 1, TILE - 1);
           if (!t.used) {
             ctx.fillStyle = "#fef9c3"; ctx.font = "bold 11px monospace";
-            ctx.fillText("?", t.x + 4.5, t.y + by + 12.5);
+            ctx.fillText(t.type === "W" ? "W" : "?", t.x + 4.5, t.y + by + 12.5);
           }
+        } else if (t.type === "K") {
+          ctx.fillStyle = "#e2e8f0"; ctx.fillRect(t.x + 6, t.y, 3, TILE);
+          ctx.fillStyle = t.reached ? "#22c55e" : "#ef4444";
+          ctx.fillRect(t.x + 9, t.y + 2, 10, 7);
         } else if (t.type === "P") {
           const g = ctx.createLinearGradient(t.x - 2, 0, t.x + TILE + 2, 0);
           g.addColorStop(0, "#14532d"); g.addColorStop(0.28, "#4ade80"); g.addColorStop(0.7, "#16a34a"); g.addColorStop(1, "#052e16");
           ctx.fillStyle = g; ctx.fillRect(t.x - 2, t.y, TILE + 4, TILE);
           ctx.strokeStyle = "#052e16"; ctx.strokeRect(t.x - 1.5, t.y + 0.5, TILE + 3, TILE - 1);
         } else if (t.type === "|") {
-          const g = ctx.createLinearGradient(t.x, 0, t.x + TILE, 0);
-          g.addColorStop(0, "#14532d"); g.addColorStop(0.28, "#4ade80"); g.addColorStop(0.7, "#15803d"); g.addColorStop(1, "#052e16");
-          ctx.fillStyle = g; ctx.fillRect(t.x, t.y, TILE, TILE);
+          ctx.fillStyle = "#15803d"; ctx.fillRect(t.x, t.y, TILE, TILE);
+          ctx.fillStyle = "#4ade80"; ctx.fillRect(t.x + 2, t.y, 4, TILE);
         } else if (t.type === "^") {
           ctx.fillStyle = "#78350f";
           ctx.fillRect(t.x + 2, t.y + 5, 3, 11); ctx.fillRect(t.x + 11, t.y + 5, 3, 11);
-          ctx.fillRect(t.x, t.y + 7, TILE, 3); ctx.fillRect(t.x, t.y + 12, TILE, 2);
+          ctx.fillRect(t.x, t.y + 7, TILE, 3);
         } else if (t.type === "F") {
           ctx.fillStyle = "#e2e8f0"; ctx.fillRect(t.x + 7, t.y, 3, TILE * 5);
           ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(t.x + 8.5, t.y, 3.5, 0, Math.PI * 2); ctx.fill();
@@ -689,16 +872,31 @@
       for (const c of coinsPickups) {
         if (c.taken) continue;
         const w = Math.max(2, Math.abs(Math.cos(worldTime * 0.1)) * c.w);
-        ctx.fillStyle = "#0f172a"; ctx.fillRect(c.x + (c.w - w) / 2 - 0.5, c.y - 0.5, w + 1, c.h + 1);
         ctx.fillStyle = "#facc15"; ctx.fillRect(c.x + (c.w - w) / 2, c.y, w, c.h);
       }
 
       for (const it of items) {
         if (!it.active) continue;
-        ctx.fillStyle = "#0f172a"; ctx.fillRect(it.x - 0.5, it.y - 0.5, it.w + 1, it.h + 1);
-        ctx.fillStyle = it.kind === "flower" ? "#f97316" : "#ef4444"; ctx.fillRect(it.x, it.y, it.w, it.h);
-        ctx.fillStyle = "#fef3c7"; ctx.fillRect(it.x + 2, it.y + 2, 3, 3); ctx.fillRect(it.x + 9, it.y + 2, 3, 3);
+        ctx.fillStyle = it.kind === "wing" ? "#60a5fa" : it.kind === "flower" ? "#f97316" : "#ef4444";
+        ctx.fillRect(it.x, it.y, it.w, it.h);
+        ctx.fillStyle = "#fef3c7"; ctx.fillRect(it.x + 3, it.y + 3, 3, 3); ctx.fillRect(it.x + 8, it.y + 3, 3, 3);
       }
+
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        if (e.kind === "goomba") {
+          ctx.fillStyle = "#b45309"; ctx.fillRect(e.x, e.y, e.w, e.h);
+          ctx.fillStyle = "#fef3c7"; ctx.fillRect(e.x + 2, e.y + 4, 3, 3); ctx.fillRect(e.x + 9, e.y + 4, 3, 3);
+        } else if (e.kind === "koopa") {
+          ctx.fillStyle = "#16a34a"; ctx.fillRect(e.x, e.y, e.w, e.h);
+          ctx.fillStyle = "#fef08a"; ctx.fillRect(e.x + 2, e.y + 4, 10, 4);
+        } else if (e.kind === "turret") {
+          ctx.fillStyle = "#dc2626"; ctx.fillRect(e.x, e.y, e.w, e.h);
+          ctx.fillStyle = "#fde047"; ctx.fillRect(e.x + 3, e.y + 3, 8, 5);
+        }
+      }
+
+      if (boss && boss.alive) drawQueenDragon(boss);
 
       for (const f of fireballs) {
         if (!f.active) continue;
@@ -706,21 +904,36 @@
         ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(f.x + 3, f.y + 3, 2.3, 0, Math.PI * 2); ctx.fill();
       }
 
-      for (const e of enemies) if (e.alive) drawGoomba(e);
+      for (const fl of enemyFlames) {
+        if (!fl.active) continue;
+        ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.arc(fl.x + 4, fl.y + 4, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(fl.x + 4, fl.y + 4, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+
       for (const pt of particles) { ctx.fillStyle = pt.color; ctx.fillRect(pt.x, pt.y, 3, 3); }
 
       drawMario();
       ctx.restore();
 
-      if (dead || win) {
-        ctx.fillStyle = "rgba(2, 6, 23, 0.78)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#f8fafc"; ctx.font = "bold 16px monospace"; ctx.textAlign = "center";
-        ctx.fillText(win ? "COURSE CLEAR! Press Enter for Next" : "GAME OVER — Press R", canvas.width / 2, canvas.height / 2);
+      if (bannerTimer > 0) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+        ctx.fillRect(20, 14, canvas.width - 40, 22);
+        ctx.fillStyle = "#facc15";
+        ctx.font = "bold 10px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(bannerText, canvas.width / 2, 28);
+        ctx.textAlign = "left";
+      }
+
+      if (gameOver || win) {
+        ctx.fillStyle = "rgba(2, 6, 23, 0.8)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f8fafc"; ctx.font = "bold 15px monospace"; ctx.textAlign = "center";
+        ctx.fillText(win ? "COURSE CLEAR! Enter for Next" : "OUT OF LIVES — Press R", canvas.width / 2, canvas.height / 2);
         ctx.textAlign = "left";
       }
     }
 
-    loadLevel(0);
+    loadLevel(0, true);
     (function loop() { update(); draw(); requestAnimationFrame(loop); })();
 </script>
 </body>
